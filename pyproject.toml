@@ -1,0 +1,13 @@
+[project]
+name = "blueprint-metadata-extractor"
+version = "0.1.0"
+description = "Extracts and validates architectural blueprint metadata using AI-assisted methods and Pydantic validation."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic",
+    "httpx",
+    "pydantic",
+    "python-dotenv",
+    "tenacity",
+]

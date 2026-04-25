@@ -1,0 +1,22 @@
+---
+description: Rules for architectural blueprint metadata extraction and validation
+globs: src/**/*.py, tests/**/*.py
+alwaysApply: true
+---
+
+# Blueprint Extraction Standards
+
+## Validation Logic
+- `page_id` MUST ONLY contain letters, digits, "-", and ".". 
+- Use a regex pattern `^[A-Za-z0-9\-\.]+$` for validation.
+- If the LLM returns invalid characters, the code must raise a `ValueError`.
+
+## Technical Stack
+- Language: Python 3.10+
+- Validation: Use Pydantic V2 (`BaseModel`, `@field_validator`).
+- Provider: Anthropic Claude 3.5 Sonnet.
+- Environment: API keys must be loaded via `os.getenv` or `python-dotenv`. NEVER hardcode keys.
+
+## Prompting Strategy
+- Always instruct the LLM to return "Raw JSON only".
+- Explicitly tell the LLM to strip spaces or illegal characters from `page_id` before returning it.
