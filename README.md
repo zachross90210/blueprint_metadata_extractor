@@ -1,0 +1,118 @@
+# Blueprint Metadata Extractor
+
+Extract and validate blueprint title-block metadata from image files or image URLs using Claude 3.5 Sonnet + Pydantic validation.
+
+## Architecture
+
+- `src/providers.py`: Anthropic API integration (base64 image upload, retries).
+- `src/models.py`: Pydantic schema and strict `page_id` validation.
+- `src/extractor.py`: Orchestration for source loading + concurrent extraction.
+- `main.py`: CLI entrypoint.
+
+## Validation Rule
+
+`page_id` is validated with:
+
+`^[A-Za-z0-9\-\.]+$`
+
+If invalid characters are present, validation raises a `ValueError` via Pydantic.
+
+## Setup
+
+1. Install dependencies and create the project environment:
+
+```bash
+uv sync
+```
+
+2. Copy `.env.sample` to `.env` and set `ANTHROPIC_API_KEY`:
+
+```bash
+cp .env.sample .env
+```
+
+## Usage
+
+```bash
+uv run python main.py path/to/page1.png path/to/page2.jpg
+uv run python main.py "https://example.com/blueprint.png" --concurrency 8
+uv run python main.py path/to/page1.png path/to/page2.jpg --progress
+
+uv run python main.py https://img-dev.materialspace.ai/1/0266b6c7-3662-49/b801c238-0654-48/2feaf5c35f834b70_page_235.png https://img-dev.materialspace.ai/1/0267d631-0917-44/1234b188-8c16-4b/f9346454e3874c35_page_24.png --progress --concurrency 8
+
+```
+
+## Streamlit UI
+
+Run the Streamlit app (loads image list + expected values from `tests/test_image_extraction.py`):
+
+```bash
+uv run streamlit run streamlit_app.py
+```
+
+In the UI:
+- Click **Run extraction for all images** to execute the same extraction flow.
+- Each section shows the image, expected values (left), and extraction result (right).
+- Image is shown large (about 80% viewport width in the main display area), and can be opened fullscreen from the Streamlit image viewer.
+
+Outputs JSON with per-source status:
+- `status: "ok"` with `metadata`
+- `status: "error"` with an error message
+
+## Run Tests
+
+Run validation tests:
+
+```bash
+uv run pytest -q tests/test_validation.py
+```
+
+Run all image extraction tests:
+
+```bash
+uv run pytest -q tests/test_image_extraction.py
+```
+
+Run one image test only (replace token with a unique URL fragment from the test case):
+
+```bash
+uv run pytest -q tests/test_image_extraction.py -k "2feaf5c35f834b70_page_235"
+```
+
+If image tests are skipped, ensure `.env` contains `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`) and rerun pytest from the project root.
+
+For detailed test output (tracebacks, xfail/skip reasons, verbose case names):
+
+```bash
+uv run pytest tests/test_image_extraction.py -vv -s --tb=long -rA
+```
+
+For one image test with detailed output:
+
+```bash
+uv run pytest tests/test_image_extraction.py -k "2feaf5c35f834b70_page_235" -vv -s --tb=long -rA
+```
+
+For focused expected-vs-actual failure details without code dump:
+
+```bash
+uv run pytest tests/test_image_extraction.py -vv --tb=line -rA --maxfail=1
+```
+
+For one image with expected-vs-actual details:
+
+```bash
+uv run pytest tests/test_image_extraction.py -k "2feaf5c35f834b70_page_235" -vv --tb=line -rA --maxfail=1
+```
+
+For live colored parsed-vs-expected lines printed during assertions:
+
+```bash
+uv run pytest tests/test_image_extraction.py -s -vv --color=yes --tb=line -rA
+```
+
+For one image with live colored parsed-vs-expected lines:
+
+```bash
+uv run pytest tests/test_image_extraction.py -k "f9346454e3874c35_page_24" -s -vv --color=yes --tb=line -rA
+```
