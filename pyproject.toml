@@ -7,7 +7,15 @@ requires-python = ">=3.12"
 dependencies = [
     "anthropic",
     "httpx",
+    "pillow",
     "pydantic",
     "python-dotenv",
+    "streamlit",
     "tenacity",
+]
+
+[dependency-groups]
+dev = [
+    "pytest-asyncio>=0.24.0",
+    "pytest>=9.0.3",
 ]
