@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from PIL import Image
 
 from src.extractor import BlueprintExtractor
-from src.providers import AnthropicProvider, PROMPT_ARCHITECT, PROMPT_PROJECT, PROMPT_PAGE
+from src.providers import PROMPT_ARCHITECT, PROMPT_PAGE, PROMPT_PROJECT, create_provider
 from tests.test_image_extraction import TEST_CASES
 
 DEFAULT_CONCURRENCY = 10
@@ -49,7 +49,10 @@ def _split_page_prompt_sections(prompt_page: str) -> tuple[str, str]:
 
 
 def _prompt_section_html(title: str, body: str) -> str:
-    safe_body = html.escape(_format_prompt_blocks(body)).replace("\n", "<br/>")
+    cleaned_body = body.strip()
+    if cleaned_body.lower().startswith(title.lower()):
+        cleaned_body = cleaned_body[len(title) :].lstrip()
+    safe_body = html.escape(_format_prompt_blocks(cleaned_body)).replace("\n", "<br/>")
     return (
         '<div style="margin-bottom: 0.9rem;">'
         f'<strong>{html.escape(title)}</strong><br/>'
@@ -91,7 +94,7 @@ def _result_rows(result: dict[str, Any] | None) -> list[dict[str, str]]:
 
 
 async def _run_extraction(sources: list[str], concurrency: int) -> list[dict[str, Any]]:
-    provider = AnthropicProvider()
+    provider = create_provider(os.getenv("LLM_PROVIDER", "anthropic"))  # type: ignore[arg-type]
     try:
         extractor = BlueprintExtractor(provider=provider, concurrency=concurrency)
         return await extractor.extract_many(sources)
@@ -104,7 +107,7 @@ async def _run_extraction_with_progress(
     concurrency: int,
     on_progress: Any,
 ) -> list[dict[str, Any]]:
-    provider = AnthropicProvider()
+    provider = create_provider(os.getenv("LLM_PROVIDER", "anthropic"))  # type: ignore[arg-type]
     try:
         extractor = BlueprintExtractor(provider=provider, concurrency=concurrency)
         return await extractor.extract_many(sources, on_progress=on_progress)
