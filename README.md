@@ -37,10 +37,21 @@ cp .env.sample .env
 uv run python main.py path/to/page1.png path/to/page2.jpg
 uv run python main.py "https://example.com/blueprint.png" --concurrency 8
 uv run python main.py path/to/page1.png path/to/page2.jpg --progress
+uv run python main.py path/to/page1.png --provider anthropic
+uv run python main.py path/to/page1.png --provider chatgpt
+uv run python main.py path/to/page1.png --provider llava
 
 uv run python main.py https://img-dev.materialspace.ai/1/0266b6c7-3662-49/b801c238-0654-48/2feaf5c35f834b70_page_235.png https://img-dev.materialspace.ai/1/0267d631-0917-44/1234b188-8c16-4b/f9346454e3874c35_page_24.png --progress --concurrency 8
 
 ```
+
+Provider selection is supported via CLI (`--provider`) or env var (`LLM_PROVIDER`).
+Supported providers: `anthropic`, `chatgpt`, `llava`.
+
+Provider env vars:
+- `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
+- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`
+- `LLAVA_MODEL`, `LLAVA_BASE_URL` (no API key required for local OpenAI-compatible endpoints)
 
 ## Streamlit UI
 
@@ -58,6 +69,30 @@ In the UI:
 Outputs JSON with per-source status:
 - `status: "ok"` with `metadata`
 - `status: "error"` with an error message
+
+## Retry and Backoff
+
+LLM extraction requests use retry with exponential backoff (`tenacity`) in `src/providers.py`:
+
+- Max attempts: `4`
+- Backoff: exponential (`multiplier=1`, `min=1s`, `max=12s`)
+- Retries on:
+  - `RateLimitError`
+  - `APIStatusError`
+  - `APIConnectionError`
+
+## Error Handling
+
+The extractor fails gracefully per image source. If one source fails, others continue processing.
+
+Handled cases include:
+- Network issues or inaccessible image URLs/files.
+- Non-JSON / malformed model output.
+- Validation errors for extracted fields.
+
+Per-source output on failure:
+- `status: "error"`
+- `error: "<human-readable message>"`
 
 ## Run Tests
 

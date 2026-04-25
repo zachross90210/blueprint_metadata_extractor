@@ -12,14 +12,14 @@ from urllib.parse import urlparse
 import httpx
 
 from .models import BlueprintMetadata
-from .providers import AnthropicProvider
+from .providers import ProviderProtocol
 
 
 @dataclass(slots=True)
 class BlueprintExtractor:
     """Coordinates input handling and provider calls."""
 
-    provider: AnthropicProvider
+    provider: ProviderProtocol
     concurrency: int = 8
 
     async def extract_many(

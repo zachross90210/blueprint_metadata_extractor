@@ -9,7 +9,9 @@ import json
 import os
 import warnings
 from dataclasses import dataclass, field
+from typing import Literal, Protocol
 
+import httpx
 from anthropic import APIConnectionError, APIStatusError, AsyncAnthropic, RateLimitError
 from PIL import Image
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -63,6 +65,15 @@ PROMPT_OUTPUT = (
 SYSTEM_PROMPT = PROMPT_BASE + PROMPT_ARCHITECT + PROMPT_PROJECT + PROMPT_PAGE + PROMPT_OUTPUT
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 8000
+
+
+class ProviderProtocol(Protocol):
+    async def extract_metadata(self, image_bytes: bytes, media_type: str = "image/png") -> BlueprintMetadata: ...
+    async def aclose(self) -> None: ...
+
+
+class ProviderRetryableError(RuntimeError):
+    """Retryable provider error (rate limit / transient upstream issue)."""
 
 
 @dataclass(slots=True)
@@ -197,3 +208,155 @@ class AnthropicProvider:
                 except json.JSONDecodeError as exc:
                     raise ValueError(f"Model returned invalid JSON: {raw[:200]}") from exc
             raise ValueError(f"Model returned non-JSON output: {raw[:200]}")
+
+
+@dataclass(slots=True)
+class OpenAICompatibleVisionProvider:
+    """OpenAI-compatible chat-completions vision provider."""
+
+    base_url: str
+    model: str
+    api_key_env: str | None = None
+    max_tokens: int = 500
+    content_format: Literal["openai_multimodal", "markdown_data_url"] = "openai_multimodal"
+    token_param_name: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
+    strict_json_only: bool = False
+    enforce_json_response: bool = False
+    temperature: float = 0.0
+    _client: httpx.AsyncClient = field(init=False, repr=False)
+    _api_key: str | None = field(init=False, default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        self._api_key = os.getenv(self.api_key_env) if self.api_key_env else None
+        if self.api_key_env and not self._api_key:
+            raise ValueError(f"Missing {self.api_key_env} in environment.")
+        self._client = httpx.AsyncClient(timeout=60)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    @retry(
+        reraise=True,
+        stop=stop_after_attempt(4),
+        wait=wait_exponential(multiplier=1, min=1, max=12),
+        retry=retry_if_exception_type((ProviderRetryableError, httpx.ConnectError, httpx.ReadTimeout)),
+    )
+    async def extract_metadata(self, image_bytes: bytes, media_type: str = "image/png") -> BlueprintMetadata:
+        payload = base64.b64encode(image_bytes).decode("utf-8")
+        data_url = f"data:{media_type};base64,{payload}"
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+
+        if self.content_format == "markdown_data_url":
+            user_text = (
+                "Extract the metadata and return exactly one raw JSON object only.\n"
+                "Do not wrap JSON in markdown fences.\n"
+                "Do not add commentary or any text before/after JSON.\n\n"
+                f"{SYSTEM_PROMPT}\n\n"
+                "Image:\n"
+                f"![blueprint]({data_url})"
+            )
+            body = {
+                "model": self.model,
+                self.token_param_name: self.max_tokens,
+                "temperature": self.temperature,
+                "messages": [
+                    {"role": "user", "content": user_text},
+                ],
+            }
+        else:
+            body = {
+                "model": self.model,
+                self.token_param_name: self.max_tokens,
+                "temperature": self.temperature,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Extract the metadata and return exactly one raw JSON object only. "
+                                    "Do not wrap JSON in markdown fences. "
+                                    "Do not add commentary or any text before/after JSON."
+                                ),
+                            },
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    },
+                ],
+            }
+        if self.enforce_json_response:
+            body["response_format"] = {"type": "json_object"}
+            body["stop"] = ["```"]
+        response = await self._client.post(f"{self.base_url.rstrip('/')}/chat/completions", headers=headers, json=body)
+        if response.status_code in {429, 500, 502, 503, 504}:
+            raise ProviderRetryableError(f"Retryable upstream error: {response.status_code} - {response.text[:300]}")
+        if response.status_code >= 400:
+            raise ValueError(
+                f"Provider request failed ({response.status_code}) at {self.base_url.rstrip('/')}/chat/completions: "
+                f"{response.text[:800]}"
+            )
+        data = response.json()
+        raw = self._extract_content_text(data).strip()
+        if self.strict_json_only:
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Model returned non-JSON output: {raw[:200]}") from exc
+        else:
+            parsed = AnthropicProvider._parse_json_response(raw)
+        return BlueprintMetadata.model_validate(parsed)
+
+    @staticmethod
+    def _extract_content_text(response_json: dict[str, object]) -> str:
+        choices = response_json.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise ValueError("Provider returned no choices.")
+        first = choices[0]
+        if not isinstance(first, dict):
+            raise ValueError("Provider choice is invalid.")
+        message = first.get("message")
+        if not isinstance(message, dict):
+            raise ValueError("Provider response has no message.")
+        content = message.get("content", "")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, dict):
+                    text = item.get("text")
+                    if isinstance(text, str):
+                        parts.append(text)
+            return "".join(parts)
+        return ""
+
+
+def create_provider(provider_name: Literal["anthropic", "chatgpt", "llava"]) -> ProviderProtocol:
+    if provider_name == "anthropic":
+        return AnthropicProvider()
+    if provider_name == "chatgpt":
+        model = os.getenv("OPENAI_MODEL", "gpt-5.5")
+        base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+        return OpenAICompatibleVisionProvider(
+            base_url=base_url,
+            model=model,
+            api_key_env="OPENAI_API_KEY",
+            content_format="openai_multimodal",
+            token_param_name="max_completion_tokens",
+        )
+    if provider_name == "llava":
+        model = os.getenv("LLAVA_MODEL", "llava")
+        base_url = os.getenv("LLAVA_BASE_URL", "http://localhost:11434/v1")
+        return OpenAICompatibleVisionProvider(
+            base_url=base_url,
+            model=model,
+            api_key_env=None,
+            strict_json_only=True,
+            enforce_json_response=True,
+            temperature=0.0,
+        )
+    raise ValueError(f"Unsupported provider: {provider_name}")
