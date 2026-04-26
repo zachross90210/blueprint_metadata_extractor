@@ -1,6 +1,6 @@
 # Blueprint Metadata Extractor
 
-Extract and validate blueprint title-block metadata from image files or image URLs using Claude 3.5 Sonnet + Pydantic validation.
+Extract and validate blueprint title-block metadata from image files or image URLs using Claude Sonnet 4.6 + Pydantic validation.
 
 ## Architecture
 
