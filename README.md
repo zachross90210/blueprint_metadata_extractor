@@ -17,6 +17,12 @@ Extract and validate blueprint title-block metadata from image files or image UR
 
 If invalid characters are present, validation raises a `ValueError` via Pydantic.
 
+The prompt instructs the model to strip illegal `page_id` characters before returning JSON, but schema validation remains strict and authoritative. If the model still returns an invalid `page_id`, that item fails validation by design.
+
+For evaluation transparency, report both:
+- `strict_pass_rate`: pass rate with strict schema only (no post-processing)
+- `normalized_pass_rate`: optional benchmark-only metric after non-destructive normalization
+
 ## Setup
 
 1. Install dependencies and create the project environment:
