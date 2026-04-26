@@ -53,10 +53,20 @@ Prompt A/B selection is supported via CLI (`--prompt-variant`) or env var (`PROM
 Supported variants: `default`, `strict_labels`.
 
 Provider env vars:
-- `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
+- `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_MAX_TOKENS`, `ANTHROPIC_TEMPERATURE`
 - `PROMPT_VARIANT`
 - `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, `OPENAI_MAX_COMPLETION_TOKENS`, `OPENAI_REASONING_EFFORT`
 - `LLAVA_MODEL`, `LLAVA_BASE_URL` (no API key required for local OpenAI-compatible endpoints)
+
+### Deterministic provider settings
+
+For stable A/B and scoring runs, keep deterministic settings enabled:
+
+- `anthropic`: `ANTHROPIC_TEMPERATURE=0.0`, fixed `ANTHROPIC_MAX_TOKENS` (default `500`)
+- `chatgpt`: fixed `OPENAI_MAX_COMPLETION_TOKENS` (default `2000`) and `OPENAI_REASONING_EFFORT=low`
+- `llava`: enforced JSON mode + `temperature=0.0` in provider defaults
+
+Scoring runs should use deterministic settings.
 
 ## Streamlit UI
 

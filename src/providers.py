@@ -109,6 +109,7 @@ class AnthropicProvider:
 
     model: str = "claude-sonnet-4-6"
     max_tokens: int = 500
+    temperature: float = 0.0
     system_prompt: str = SYSTEM_PROMPT
     _client: AsyncAnthropic = field(init=False, repr=False)
 
@@ -143,6 +144,7 @@ class AnthropicProvider:
         response = await self._client.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
+            temperature=self.temperature,
             system=self.system_prompt,
             messages=[
                 {
@@ -389,7 +391,15 @@ def create_provider(
 ) -> ProviderProtocol:
     system_prompt = build_system_prompt(prompt_variant)
     if provider_name == "anthropic":
-        return AnthropicProvider(system_prompt=system_prompt)
+        model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+        max_tokens = int(os.getenv("ANTHROPIC_MAX_TOKENS", "500"))
+        temperature = float(os.getenv("ANTHROPIC_TEMPERATURE", "0.0"))
+        return AnthropicProvider(
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            system_prompt=system_prompt,
+        )
     if provider_name == "chatgpt":
         model = os.getenv("OPENAI_MODEL", "gpt-5.5")
         base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
