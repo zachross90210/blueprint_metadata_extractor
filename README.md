@@ -40,6 +40,8 @@ uv run python main.py path/to/page1.png path/to/page2.jpg --progress
 uv run python main.py path/to/page1.png --provider anthropic
 uv run python main.py path/to/page1.png --provider chatgpt
 uv run python main.py path/to/page1.png --provider llava
+uv run python main.py path/to/page1.png --prompt-variant default
+uv run python main.py path/to/page1.png --prompt-variant strict_labels
 
 uv run python main.py https://img-dev.materialspace.ai/1/0266b6c7-3662-49/b801c238-0654-48/2feaf5c35f834b70_page_235.png https://img-dev.materialspace.ai/1/0267d631-0917-44/1234b188-8c16-4b/f9346454e3874c35_page_24.png --progress --concurrency 8
 
@@ -47,9 +49,12 @@ uv run python main.py https://img-dev.materialspace.ai/1/0266b6c7-3662-49/b801c2
 
 Provider selection is supported via CLI (`--provider`) or env var (`LLM_PROVIDER`).
 Supported providers: `anthropic`, `chatgpt`, `llava`.
+Prompt A/B selection is supported via CLI (`--prompt-variant`) or env var (`PROMPT_VARIANT`).
+Supported variants: `default`, `strict_labels`.
 
 Provider env vars:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
+- `PROMPT_VARIANT`
 - `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, `OPENAI_MAX_COMPLETION_TOKENS`, `OPENAI_REASONING_EFFORT`
 - `LLAVA_MODEL`, `LLAVA_BASE_URL` (no API key required for local OpenAI-compatible endpoints)
 

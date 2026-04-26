@@ -72,8 +72,26 @@ PROMPT_OUTPUT = (
 )
 
 SYSTEM_PROMPT = PROMPT_BASE + PROMPT_ARCHITECT + PROMPT_PROJECT + PROMPT_PAGE + PROMPT_OUTPUT
+PROMPT_VARIANT_APPEND: dict[str, str] = {
+    "default": "",
+    "strict_labels": (
+        "Variant strict_labels: prioritize fields explicitly labeled in title block metadata tables. "
+        "If a candidate value is unlabeled and a labeled alternative exists, choose the labeled one. "
+        "When uncertain between two candidates, prefer the shortest single-block value closest to the field label."
+    ),
+}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 8000
+
+
+def build_system_prompt(variant: str = "default") -> str:
+    if variant not in PROMPT_VARIANT_APPEND:
+        supported = ", ".join(sorted(PROMPT_VARIANT_APPEND))
+        raise ValueError(f"Unsupported prompt variant: {variant}. Supported variants: {supported}")
+    suffix = PROMPT_VARIANT_APPEND[variant]
+    if not suffix:
+        return SYSTEM_PROMPT
+    return f"{SYSTEM_PROMPT} {suffix}"
 
 
 class ProviderProtocol(Protocol):
@@ -91,6 +109,7 @@ class AnthropicProvider:
 
     model: str = "claude-sonnet-4-6"
     max_tokens: int = 500
+    system_prompt: str = SYSTEM_PROMPT
     _client: AsyncAnthropic = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -124,7 +143,7 @@ class AnthropicProvider:
         response = await self._client.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
-            system=SYSTEM_PROMPT,
+            system=self.system_prompt,
             messages=[
                 {
                     "role": "user",
@@ -233,6 +252,7 @@ class OpenAICompatibleVisionProvider:
     enforce_json_response: bool = False
     temperature: float | None = 0.0
     reasoning_effort: str | None = None
+    system_prompt: str = SYSTEM_PROMPT
     _client: httpx.AsyncClient = field(init=False, repr=False)
     _api_key: str | None = field(init=False, default=None, repr=False)
 
@@ -263,7 +283,7 @@ class OpenAICompatibleVisionProvider:
                 "Extract the metadata and return exactly one raw JSON object only.\n"
                 "Do not wrap JSON in markdown fences.\n"
                 "Do not add commentary or any text before/after JSON.\n\n"
-                f"{SYSTEM_PROMPT}\n\n"
+                f"{self.system_prompt}\n\n"
                 "Image:\n"
                 f"![blueprint]({data_url})"
             )
@@ -279,7 +299,7 @@ class OpenAICompatibleVisionProvider:
                 "model": self.model,
                 self.token_param_name: self.max_tokens,
                 "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": self.system_prompt},
                     {
                         "role": "user",
                         "content": [
@@ -363,9 +383,13 @@ class OpenAICompatibleVisionProvider:
         return ""
 
 
-def create_provider(provider_name: Literal["anthropic", "chatgpt", "llava"]) -> ProviderProtocol:
+def create_provider(
+    provider_name: Literal["anthropic", "chatgpt", "llava"],
+    prompt_variant: str = "default",
+) -> ProviderProtocol:
+    system_prompt = build_system_prompt(prompt_variant)
     if provider_name == "anthropic":
-        return AnthropicProvider()
+        return AnthropicProvider(system_prompt=system_prompt)
     if provider_name == "chatgpt":
         model = os.getenv("OPENAI_MODEL", "gpt-5.5")
         base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
@@ -380,6 +404,7 @@ def create_provider(provider_name: Literal["anthropic", "chatgpt", "llava"]) -> 
             token_param_name="max_completion_tokens",
             temperature=None,
             reasoning_effort=reasoning_effort,
+            system_prompt=system_prompt,
         )
     if provider_name == "llava":
         model = os.getenv("LLAVA_MODEL", "llava")
@@ -391,5 +416,6 @@ def create_provider(provider_name: Literal["anthropic", "chatgpt", "llava"]) -> 
             strict_json_only=True,
             enforce_json_response=True,
             temperature=0.0,
+            system_prompt=system_prompt,
         )
     raise ValueError(f"Unsupported provider: {provider_name}")
