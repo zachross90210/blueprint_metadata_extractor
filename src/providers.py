@@ -29,6 +29,7 @@ PROMPT_BASE = (
     "Never mix text from different orientations into a single field value. "
     "Text printed vertically and text printed horizontally are in separate blocks — treat them independently. "
     "Each extracted value must come from a single orientation only. "
+    "if provided image is not presentation or schematic document, do not parse it return json object with empty values"
 )
 
 PROMPT_ARCHITECT = (
@@ -42,6 +43,8 @@ PROMPT_ARCHITECT = (
     "A stamp box is identified by containing labels like 'PROJECT:', 'RECEIVED:', 'APPROVED:', 'DATE:' alongside a firm name. "
     "Ignore circular seals or certification stamps. "
     "Return architect as an array of firm name strings. "
+    "some documents have big logo Inside a green stamp block do not consider that as architect"
+    "For presentation or rendering pages with no standard title block, look for a footer line in format 'Firm Name | Project Address' or 'Firm Name | Project Name' — extract the text before the '|' as the architect. "
 )
 
 PROMPT_PROJECT = (
@@ -52,7 +55,6 @@ PROMPT_PROJECT = (
     "Combine them into a single project_name string. "
     "If no 'PROJECT:' label exists, use the project name found near the architect firm name in the main title block or footer. "
     "If multiple variations exist, prefer the most complete version that includes street, city, and state. "
-    "some documents have big logo MORIARTY do not consider that as project_name, check somewhere else"
 )
 
 PROMPT_PAGE = (
