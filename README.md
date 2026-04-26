@@ -50,7 +50,7 @@ Supported providers: `anthropic`, `chatgpt`, `llava`.
 
 Provider env vars:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
-- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`
+- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, `OPENAI_MAX_COMPLETION_TOKENS`, `OPENAI_REASONING_EFFORT`
 - `LLAVA_MODEL`, `LLAVA_BASE_URL` (no API key required for local OpenAI-compatible endpoints)
 
 ## Streamlit UI

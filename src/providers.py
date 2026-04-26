@@ -22,6 +22,12 @@ PROMPT_BASE = (
     "You are an expert architectural document controller. "
     "Extract metadata from the provided blueprint title block. "
     "Return Raw JSON only (no markdown, no commentary). "
+    "Treat text printed in different orientations (e.g. rotated 90 degrees vs horizontal) as belonging to separate blocks — do not merge them into one string. "
+    "Treat text printed in different spatial zones of the page as separate entries — do not concatenate values from different regions. "
+    "Each extracted value must come from a single continuous block of text in the same orientation and region. "
+    "Never mix text from different orientations into a single field value. "
+    "Text printed vertically and text printed horizontally are in separate blocks — treat them independently. "
+    "Each extracted value must come from a single orientation only. "
 )
 
 PROMPT_ARCHITECT = (
@@ -29,6 +35,8 @@ PROMPT_ARCHITECT = (
     "Look for firm names near addresses, phone numbers, or websites in the main title block. "
     "A firm name may be a large stylized logo (3-5 letters), or a proper name followed by a discipline label (e.g. 'DANIEL GOLDNER ARCHITECTS', 'VENTROP GROUP : MEP ENGINEERING', 'NY DEVELOPERS + MANAGEMENT'). "
     "When extracting architect from a stylized logo, also include any text directly below the logo that forms part of the firm name (e.g. a city or subtitle like 'NEW YORK'), combining them into a single string. "
+    "Do not treat discipline description words like 'ARCHITECTURE', 'PLANNING', 'INTERIORS', 'ENGINEERING' as a firm name unless they are part of a proper name. "
+    "Do not extract firms from blocks labeled 'CLIENT', 'CLIENT INFORMATION', 'OWNER' — these are clients, not project firms. "
     "Do not extract firms from stamp boxes. "
     "A stamp box is identified by containing labels like 'PROJECT:', 'RECEIVED:', 'APPROVED:', 'DATE:' alongside a firm name. "
     "Ignore circular seals or certification stamps. "
@@ -43,6 +51,7 @@ PROMPT_PROJECT = (
     "Combine them into a single project_name string. "
     "If no 'PROJECT:' label exists, use the project name found near the architect firm name in the main title block or footer. "
     "If multiple variations exist, prefer the most complete version that includes street, city, and state. "
+    "some documents have big logo MORIARTY do not consider that as project_name, check somewhere else"
 )
 
 PROMPT_PAGE = (
@@ -222,7 +231,8 @@ class OpenAICompatibleVisionProvider:
     token_param_name: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
     strict_json_only: bool = False
     enforce_json_response: bool = False
-    temperature: float = 0.0
+    temperature: float | None = 0.0
+    reasoning_effort: str | None = None
     _client: httpx.AsyncClient = field(init=False, repr=False)
     _api_key: str | None = field(init=False, default=None, repr=False)
 
@@ -260,7 +270,6 @@ class OpenAICompatibleVisionProvider:
             body = {
                 "model": self.model,
                 self.token_param_name: self.max_tokens,
-                "temperature": self.temperature,
                 "messages": [
                     {"role": "user", "content": user_text},
                 ],
@@ -269,7 +278,6 @@ class OpenAICompatibleVisionProvider:
             body = {
                 "model": self.model,
                 self.token_param_name: self.max_tokens,
-                "temperature": self.temperature,
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {
@@ -288,6 +296,10 @@ class OpenAICompatibleVisionProvider:
                     },
                 ],
             }
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         if self.enforce_json_response:
             body["response_format"] = {"type": "json_object"}
             body["stop"] = ["```"]
@@ -307,6 +319,8 @@ class OpenAICompatibleVisionProvider:
             except json.JSONDecodeError as exc:
                 raise ValueError(f"Model returned non-JSON output: {raw[:200]}") from exc
         else:
+            if not raw:
+                raise ValueError(f"Model returned empty response content: {json.dumps(data)[:1200]}")
             parsed = AnthropicProvider._parse_json_response(raw)
         return BlueprintMetadata.model_validate(parsed)
 
@@ -331,7 +345,21 @@ class OpenAICompatibleVisionProvider:
                     text = item.get("text")
                     if isinstance(text, str):
                         parts.append(text)
+                        continue
+                    if item.get("type") == "output_text":
+                        out_text = item.get("text")
+                        if isinstance(out_text, str):
+                            parts.append(out_text)
+                            continue
+                    if item.get("type") == "text":
+                        nested = item.get("content")
+                        if isinstance(nested, str):
+                            parts.append(nested)
+                            continue
             return "".join(parts)
+        refusal = message.get("refusal")
+        if isinstance(refusal, str) and refusal.strip():
+            return refusal
         return ""
 
 
@@ -341,12 +369,17 @@ def create_provider(provider_name: Literal["anthropic", "chatgpt", "llava"]) -> 
     if provider_name == "chatgpt":
         model = os.getenv("OPENAI_MODEL", "gpt-5.5")
         base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+        max_completion_tokens = int(os.getenv("OPENAI_MAX_COMPLETION_TOKENS", "2000"))
+        reasoning_effort = os.getenv("OPENAI_REASONING_EFFORT", "low")
         return OpenAICompatibleVisionProvider(
             base_url=base_url,
             model=model,
             api_key_env="OPENAI_API_KEY",
+            max_tokens=max_completion_tokens,
             content_format="openai_multimodal",
             token_param_name="max_completion_tokens",
+            temperature=None,
+            reasoning_effort=reasoning_effort,
         )
     if provider_name == "llava":
         model = os.getenv("LLAVA_MODEL", "llava")
