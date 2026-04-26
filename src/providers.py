@@ -7,6 +7,7 @@ import inspect
 import io
 import json
 import os
+import re
 import warnings
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
@@ -94,6 +95,22 @@ def build_system_prompt(variant: str = "default") -> str:
     return f"{SYSTEM_PROMPT} {suffix}"
 
 
+def _apply_optional_page_id_normalization(data: dict[str, object]) -> dict[str, object]:
+    mode = os.getenv("PAGE_ID_NORMALIZATION_MODE", "off").lower().strip()
+    if mode == "off":
+        return data
+    if mode != "soft":
+        raise ValueError("Unsupported PAGE_ID_NORMALIZATION_MODE. Use 'off' or 'soft'.")
+
+    page_id = data.get("page_id")
+    if not isinstance(page_id, str):
+        return data
+    normalized = re.sub(r"[^A-Za-z0-9\-.]+", "", page_id)
+    if normalized:
+        data["page_id"] = normalized
+    return data
+
+
 class ProviderProtocol(Protocol):
     async def extract_metadata(self, image_bytes: bytes, media_type: str = "image/png") -> BlueprintMetadata: ...
     async def aclose(self) -> None: ...
@@ -169,6 +186,7 @@ class AnthropicProvider:
         text_blocks = [block.text for block in response.content if hasattr(block, "text")]
         raw = "".join(text_blocks).strip()
         data = self._parse_json_response(raw)
+        data = _apply_optional_page_id_normalization(data)
         return BlueprintMetadata.model_validate(data)
 
     def _fit_image_limit(self, image_bytes: bytes, media_type: str) -> tuple[bytes, str]:
@@ -344,6 +362,7 @@ class OpenAICompatibleVisionProvider:
             if not raw:
                 raise ValueError(f"Model returned empty response content: {json.dumps(data)[:1200]}")
             parsed = AnthropicProvider._parse_json_response(raw)
+        parsed = _apply_optional_page_id_normalization(parsed)
         return BlueprintMetadata.model_validate(parsed)
 
     @staticmethod

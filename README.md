@@ -23,6 +23,11 @@ For evaluation transparency, report both:
 - `strict_pass_rate`: pass rate with strict schema only (no post-processing)
 - `normalized_pass_rate`: optional benchmark-only metric after non-destructive normalization
 
+Optional normalization mode for non-strict runs:
+- `PAGE_ID_NORMALIZATION_MODE=off` (default): strict behavior, no normalization
+- `PAGE_ID_NORMALIZATION_MODE=soft`: remove non `[A-Za-z0-9-.]` characters from `page_id` before schema validation
+- Use `soft` only for benchmark/fallback runs; keep `off` for scoring-grade strict validation
+
 ## Setup
 
 1. Install dependencies and create the project environment:
@@ -61,6 +66,7 @@ Supported variants: `default`, `strict_labels`.
 Provider env vars:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_MAX_TOKENS`, `ANTHROPIC_TEMPERATURE`
 - `PROMPT_VARIANT`
+- `PAGE_ID_NORMALIZATION_MODE` (`off` or `soft`)
 - `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, `OPENAI_MAX_COMPLETION_TOKENS`, `OPENAI_REASONING_EFFORT`
 - `LLAVA_MODEL`, `LLAVA_BASE_URL` (no API key required for local OpenAI-compatible endpoints)
 
