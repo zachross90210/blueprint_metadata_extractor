@@ -6,11 +6,11 @@ import html
 import io
 import os
 import re
-from urllib.parse import quote
 from typing import Any
 
 import httpx
 import streamlit as st
+import streamlit.components.v1 as components
 from dotenv import load_dotenv
 from PIL import Image
 
@@ -93,6 +93,56 @@ def _result_rows(result: dict[str, Any] | None) -> list[dict[str, str]]:
     ]
 
 
+def _render_rows_html(rows: list[dict[str, str]]) -> str:
+    parts: list[str] = []
+    for row in rows:
+        field = html.escape(_normalize_text(row.get("field", "")))
+        value = html.escape(_normalize_text(row.get("value", "")))
+        parts.append(f'<div class="bp-row"><span class="bp-key">{field}:</span>{value}</div>')
+    return "".join(parts)
+
+
+def _render_fixed_width_table(rows: list[dict[str, str]], key: str) -> None:
+    header = (
+        "<thead><tr>"
+        "<th style='width: 34%;'>field</th>"
+        "<th style='width: 66%;'>value</th>"
+        "</tr></thead>"
+    )
+    body_rows: list[str] = []
+    for row in rows:
+        field = html.escape(_normalize_text(row.get("field", "")))
+        value = html.escape(_normalize_text(row.get("value", "")))
+        body_rows.append(f"<tr><td>{field}</td><td>{value}</td></tr>")
+    body = "<tbody>" + "".join(body_rows) + "</tbody>"
+
+    st.markdown(
+        (
+            "<style>"
+            f"#fixed-table-{key} table {{ width: 100%; table-layout: fixed; border-collapse: collapse; }}"
+            f"#fixed-table-{key} th, #fixed-table-{key} td {{ border: 1px solid rgba(120,120,120,0.35); padding: 6px 8px; text-align: left; vertical-align: top; word-break: break-word; }}"
+            f"#fixed-table-{key} th {{ background: rgba(120,120,120,0.10); font-weight: 700; }}"
+            "</style>"
+            f"<div id='fixed-table-{key}'><table>{header}{body}</table></div>"
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+def _rows_table_html(rows: list[dict[str, str]]) -> str:
+    row_html: list[str] = []
+    for row in rows:
+        field = html.escape(_normalize_text(row.get("field", "")))
+        value = html.escape(_normalize_text(row.get("value", "")))
+        row_html.append(f"<tr><td>{field}</td><td>{value}</td></tr>")
+    return (
+        "<table class='overlay-table'>"
+        "<thead><tr><th style='width:34%'>field</th><th style='width:66%'>value</th></tr></thead>"
+        f"<tbody>{''.join(row_html)}</tbody>"
+        "</table>"
+    )
+
+
 async def _run_extraction(sources: list[str], concurrency: int) -> list[dict[str, Any]]:
     provider = create_provider(os.getenv("LLM_PROVIDER", "anthropic"))  # type: ignore[arg-type]
     try:
@@ -125,8 +175,10 @@ def _build_ui_image_data_url(image_url: str) -> str:
     response = httpx.get(image_url, timeout=45)
     response.raise_for_status()
     image_bytes = response.content
+    content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    mime = content_type if content_type.startswith("image/") else "image/png"
     if len(image_bytes) <= MAX_UI_IMAGE_BYTES:
-        return _to_data_url(image_bytes, mime="image/png")
+        return _to_data_url(image_bytes, mime=mime)
 
     image = Image.open(io.BytesIO(image_bytes))
     if image.mode not in ("RGB", "L"):
@@ -158,9 +210,20 @@ def _build_ui_image_data_url(image_url: str) -> str:
     return _to_data_url(fallback.getvalue(), mime="image/jpeg")
 
 
-def _render_clickable_image(image_url: str, index: int) -> None:
-    ui_image_src = image_url
+def _render_clickable_image(
+    image_url: str,
+    index: int,
+    prompt_html: str,
+    expected_rows: list[dict[str, str]],
+    result_rows: list[dict[str, str]],
+) -> None:
+    try:
+        ui_image_src = _build_ui_image_data_url(image_url)
+    except Exception:
+        ui_image_src = image_url
     element_id = f"img-lightbox-{index}"
+    expected_html = _rows_table_html(expected_rows)
+    result_html = _rows_table_html(result_rows)
     html = f"""
     <style>
       .preview-{element_id} {{
@@ -182,12 +245,19 @@ def _render_clickable_image(image_url: str, index: int) -> None:
       .overlay-{element_id}.open {{
         display: flex;
       }}
-      .stage-{element_id} {{
+      .overlay-content-{element_id} {{
         width: 100vw;
         height: 100vh;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 34vw;
+      }}
+      .stage-{element_id} {{
+        width: 100%;
+        height: 100%;
         overflow: hidden;
         cursor: grab;
         position: relative;
+        background: rgba(0, 0, 0, 0.96);
       }}
       .stage-{element_id}.dragging {{
         cursor: grabbing;
@@ -199,10 +269,67 @@ def _render_clickable_image(image_url: str, index: int) -> None:
         max-height: 100vh;
         object-fit: contain;
         transform-origin: center center;
-        transition: transform 0.04s linear;
         user-select: none;
         -webkit-user-drag: none;
         pointer-events: none;
+      }}
+      .sidepanel-{element_id} {{
+        height: 100%;
+        background: #ffffff;
+        color: #111111;
+        border-left: 1px solid rgba(120, 120, 120, 0.4);
+        padding: 56px 12px 12px 12px;
+        overflow: auto;
+      }}
+      .side-toggle-{element_id} {{
+        display: flex;
+        gap: 8px;
+        margin-bottom: 10px;
+      }}
+      .side-toggle-btn-{element_id} {{
+        border: 1px solid rgba(90, 90, 90, 0.35);
+        background: #f5f5f5;
+        color: #111111;
+        font-size: 13px;
+        border-radius: 6px;
+        padding: 5px 10px;
+        cursor: pointer;
+      }}
+      .side-toggle-btn-{element_id}.active {{
+        background: #0a66c2;
+        color: white;
+      }}
+      .overlay-section-title-{element_id} {{
+        font-weight: 700;
+        margin: 2px 0 6px 0;
+      }}
+      .overlay-table {{
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        margin-bottom: 10px;
+      }}
+      .overlay-table th, .overlay-table td {{
+        border: 1px solid rgba(120, 120, 120, 0.35);
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: top;
+        word-break: break-word;
+      }}
+      .overlay-table th {{
+        background: rgba(120, 120, 120, 0.10);
+        font-weight: 700;
+      }}
+      .overlay-prompt-{element_id} {{
+        border: 1px solid rgba(120, 120, 120, 0.35);
+        border-radius: 8px;
+        padding: 8px;
+        background: #ffffff;
+        line-height: 1.35;
+        font-size: 0.95rem;
+      }}
+      .hidden-{element_id} {{
+        display: none;
       }}
       .toolbar-{element_id} {{
         position: fixed;
@@ -236,7 +363,7 @@ def _render_clickable_image(image_url: str, index: int) -> None:
         z-index: 100001;
       }}
     </style>
-    <img src="{ui_image_src}" class="preview-{element_id}" id="thumb-{element_id}" />
+    <img src="{ui_image_src}" class="preview-{element_id}" id="thumb-{element_id}" draggable="false" />
     <div class="overlay-{element_id}" id="overlay-{element_id}">
       <div class="toolbar-{element_id}">
         <button class="toolbtn-{element_id}" id="zoom-in-{element_id}" aria-label="Zoom in">+</button>
@@ -244,8 +371,26 @@ def _render_clickable_image(image_url: str, index: int) -> None:
         <button class="toolbtn-{element_id}" id="reset-{element_id}" aria-label="Reset">Reset</button>
       </div>
       <button class="close-{element_id}" id="close-{element_id}" aria-label="Close">x</button>
-      <div class="stage-{element_id}" id="stage-{element_id}">
-        <img src="{ui_image_src}" class="fullscreen-{element_id}" id="full-{element_id}" />
+      <div class="overlay-content-{element_id}">
+        <div class="stage-{element_id}" id="stage-{element_id}">
+          <img src="{ui_image_src}" class="fullscreen-{element_id}" id="full-{element_id}" draggable="false" />
+        </div>
+        <div class="sidepanel-{element_id}">
+          <div class="side-toggle-{element_id}">
+            <button class="side-toggle-btn-{element_id} active" id="show-er-{element_id}" aria-label="Show expected and result">Expected / Result</button>
+            <button class="side-toggle-btn-{element_id}" id="show-prompt-{element_id}" aria-label="Show prompt">Prompt</button>
+          </div>
+          <div id="panel-er-{element_id}">
+            <div class="overlay-section-title-{element_id}">Expected</div>
+            {expected_html}
+            <div class="overlay-section-title-{element_id}">Result</div>
+            {result_html}
+          </div>
+          <div id="panel-prompt-{element_id}" class="hidden-{element_id}">
+            <div class="overlay-section-title-{element_id}">System Instructions</div>
+            <div class="overlay-prompt-{element_id}">{prompt_html}</div>
+          </div>
+        </div>
       </div>
     </div>
     <script>
@@ -255,6 +400,10 @@ def _render_clickable_image(image_url: str, index: int) -> None:
       const zoomInBtn = document.getElementById("zoom-in-{element_id}");
       const zoomOutBtn = document.getElementById("zoom-out-{element_id}");
       const resetBtn = document.getElementById("reset-{element_id}");
+      const showERBtn = document.getElementById("show-er-{element_id}");
+      const showPromptBtn = document.getElementById("show-prompt-{element_id}");
+      const panelER = document.getElementById("panel-er-{element_id}");
+      const panelPrompt = document.getElementById("panel-prompt-{element_id}");
       const stage = document.getElementById("stage-{element_id}");
       const full = document.getElementById("full-{element_id}");
       let scale = 1;
@@ -263,23 +412,76 @@ def _render_clickable_image(image_url: str, index: int) -> None:
       let dragging = false;
       let startX = 0;
       let startY = 0;
+      let rafPending = false;
+      let fitWidth = 0;
+      let fitHeight = 0;
+      let stageWidth = 0;
+      let stageHeight = 0;
+
+      function recalcGeometry() {{
+        stageWidth = stage.clientWidth || window.innerWidth;
+        stageHeight = stage.clientHeight || window.innerHeight;
+        const naturalWidth = full.naturalWidth || 0;
+        const naturalHeight = full.naturalHeight || 0;
+        if (!naturalWidth || !naturalHeight) {{
+          fitWidth = stageWidth;
+          fitHeight = stageHeight;
+          return;
+        }}
+        const imageRatio = naturalWidth / naturalHeight;
+        const stageRatio = stageWidth / stageHeight;
+        if (imageRatio >= stageRatio) {{
+          fitWidth = stageWidth;
+          fitHeight = stageWidth / imageRatio;
+        }} else {{
+          fitHeight = stageHeight;
+          fitWidth = stageHeight * imageRatio;
+        }}
+      }}
+
+      function clampPan() {{
+        const scaledW = fitWidth * scale;
+        const scaledH = fitHeight * scale;
+        // When zoomed in, allow very wide panning so edges/corners stay reachable.
+        const overscroll = scale > 1 ? Math.max(stageWidth, stageHeight) : 120;
+        const maxX = Math.max(0, (scaledW - stageWidth) / 2) + overscroll;
+        const maxY = Math.max(0, (scaledH - stageHeight) / 2) + overscroll;
+        x = Math.max(-maxX, Math.min(maxX, x));
+        y = Math.max(-maxY, Math.min(maxY, y));
+      }}
 
       function applyTransform() {{
+        clampPan();
         full.style.transform = `translate(${{x}}px, ${{y}}px) scale(${{scale}})`;
+        rafPending = false;
+      }}
+
+      function requestTransform() {{
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(applyTransform);
       }}
 
       function openOverlay() {{
         overlay.classList.add("open");
+        recalcGeometry();
         scale = 1;
         x = 0;
         y = 0;
-        applyTransform();
+        requestTransform();
+        const overlayContent = document.querySelector(".overlay-content-{element_id}");
+        if (overlayContent && overlayContent.requestFullscreen) {{
+          overlayContent.requestFullscreen().catch(() => {{}});
+        }}
       }}
 
       function closeOverlay() {{
         overlay.classList.remove("open");
         dragging = false;
         stage.classList.remove("dragging");
+        if (document.fullscreenElement && document.exitFullscreen) {{
+          document.exitFullscreen().catch(() => {{}});
+        }}
       }}
 
       function clampScale(value) {{
@@ -288,7 +490,7 @@ def _render_clickable_image(image_url: str, index: int) -> None:
 
       function zoomBy(delta) {{
         scale = clampScale(scale + delta);
-        applyTransform();
+        requestTransform();
       }}
 
       thumb.addEventListener("click", openOverlay);
@@ -299,7 +501,19 @@ def _render_clickable_image(image_url: str, index: int) -> None:
         scale = 1;
         x = 0;
         y = 0;
-        applyTransform();
+        requestTransform();
+      }});
+      showERBtn.addEventListener("click", () => {{
+        panelER.classList.remove("hidden-{element_id}");
+        panelPrompt.classList.add("hidden-{element_id}");
+        showERBtn.classList.add("active");
+        showPromptBtn.classList.remove("active");
+      }});
+      showPromptBtn.addEventListener("click", () => {{
+        panelPrompt.classList.remove("hidden-{element_id}");
+        panelER.classList.add("hidden-{element_id}");
+        showPromptBtn.classList.add("active");
+        showERBtn.classList.remove("active");
       }});
       overlay.addEventListener("click", (e) => {{
         if (e.target === overlay) closeOverlay();
@@ -315,6 +529,7 @@ def _render_clickable_image(image_url: str, index: int) -> None:
       }}, {{ passive: false }});
 
       stage.addEventListener("mousedown", (e) => {{
+        e.preventDefault();
         dragging = true;
         stage.classList.add("dragging");
         startX = e.clientX - x;
@@ -329,17 +544,35 @@ def _render_clickable_image(image_url: str, index: int) -> None:
         if (!dragging) return;
         x = e.clientX - startX;
         y = e.clientY - startY;
-        applyTransform();
+        requestTransform();
       }});
 
       window.addEventListener("mouseup", () => {{
         dragging = false;
         stage.classList.remove("dragging");
       }});
+      document.addEventListener("fullscreenchange", () => {{
+        if (!document.fullscreenElement) {{
+          overlay.classList.remove("open");
+          dragging = false;
+          stage.classList.remove("dragging");
+        }}
+      }});
+
+      full.addEventListener("load", () => {{
+        recalcGeometry();
+        requestTransform();
+      }});
+      window.addEventListener("resize", () => {{
+        if (!overlay.classList.contains("open")) return;
+        recalcGeometry();
+        requestTransform();
+      }});
+      thumb.addEventListener("dragstart", (e) => e.preventDefault());
+      full.addEventListener("dragstart", (e) => e.preventDefault());
     </script>
     """
-    iframe_src = "data:text/html;charset=utf-8," + quote(html)
-    st.iframe(iframe_src, height=980)
+    components.html(html, height=980)
 
 
 def main() -> None:
@@ -395,6 +628,62 @@ def main() -> None:
             height: 980px;
             overflow-y: auto;
         }
+        .bp-sticky-panel {
+            position: sticky;
+            bottom: 0.4rem;
+            z-index: 1000;
+            margin-top: 0.8rem;
+            background: rgba(255, 255, 255, 0.98);
+            border: 1px solid rgba(110, 110, 110, 0.35);
+            border-radius: 10px;
+            box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.16);
+            color: #111111;
+            padding: 0.55rem 0.65rem 0.65rem 0.65rem;
+        }
+        .bp-sticky-title {
+            font-weight: 700;
+            margin-bottom: 0.35rem;
+        }
+        .bp-sticky-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .bp-sticky-box {
+            border: 1px solid rgba(110, 110, 110, 0.35);
+            border-radius: 8px;
+            background: #ffffff;
+            min-height: 145px;
+            max-height: 145px;
+            overflow-y: auto;
+            padding: 0.4rem 0.5rem;
+        }
+        .bp-box-title {
+            font-weight: 700;
+            margin-bottom: 0.3rem;
+        }
+        .bp-row {
+            font-size: 0.88rem;
+            line-height: 1.25;
+            margin-bottom: 0.2rem;
+            word-break: break-word;
+        }
+        .bp-key {
+            color: #0a66c2;
+            margin-right: 0.4rem;
+            font-weight: 600;
+        }
+        .compare-sticky {
+            position: sticky;
+            top: 4.2rem;
+            z-index: 998;
+            background: rgba(255, 255, 255, 0.98);
+            border: 1px solid rgba(110, 110, 110, 0.35);
+            border-radius: 10px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+            padding: 0.6rem 0.75rem;
+            margin-bottom: 0.75rem;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -409,7 +698,6 @@ def main() -> None:
         st.session_state["is_running"] = False
     if "run_requested" not in st.session_state:
         st.session_state["run_requested"] = False
-
     results_by_source: dict[str, dict[str, Any]] = st.session_state["results_by_source"]
 
     def _request_run() -> None:
@@ -442,34 +730,23 @@ def main() -> None:
             f'<div class="image-section-subtitle">{url_tail}</div>',
             unsafe_allow_html=True,
         )
-
-        image_col, instructions_col = st.columns([3, 2])
-        with image_col:
-            _render_clickable_image(image_url=image_url, index=index)
-            st.caption("Click image to open fullscreen popup. Press Esc or click outside to close.")
-        with instructions_col:
-            st.markdown("**System Instructions**")
-            prompt_page_id, prompt_page_name = _split_page_prompt_sections(PROMPT_PAGE)
-            prompt_html = "".join(
-                [
-                    _prompt_section_html("For architect:", PROMPT_ARCHITECT),
-                    _prompt_section_html("For project_name:", PROMPT_PROJECT),
-                    _prompt_section_html("For page_name:", prompt_page_name),
-                    _prompt_section_html("For page_id:", prompt_page_id),
-                ]
-            )
-            st.markdown(
-                f'<div class="prompt-panel">{prompt_html}</div>',
-                unsafe_allow_html=True,
-            )
-
-        left, right = st.columns(2)
-        with left:
-            st.markdown("**Expected (Example)**")
-            st.table(_expected_rows(expected))
-        with right:
-            st.markdown("**Result**")
-            st.table(_result_rows(results_by_source.get(image_url)))
+        prompt_page_id, prompt_page_name = _split_page_prompt_sections(PROMPT_PAGE)
+        prompt_html = "".join(
+            [
+                _prompt_section_html("For architect:", PROMPT_ARCHITECT),
+                _prompt_section_html("For project_name:", PROMPT_PROJECT),
+                _prompt_section_html("For page_name:", prompt_page_name),
+                _prompt_section_html("For page_id:", prompt_page_id),
+            ]
+        )
+        _render_clickable_image(
+            image_url=image_url,
+            index=index,
+            prompt_html=prompt_html,
+            expected_rows=_expected_rows(expected),
+            result_rows=_result_rows(results_by_source.get(image_url)),
+        )
+        st.caption("Click image to open fullscreen popup (image + right panel). Press Esc or click outside to close.")
         st.markdown("</div>", unsafe_allow_html=True)
 
     if st.session_state["run_requested"]:
