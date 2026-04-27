@@ -45,6 +45,18 @@ PROMPT_ARCHITECT = (
     "Return architect as an array of firm name strings. "
     "some documents have big logo Inside a green stamp block do not consider that as architect"
     "For presentation or rendering pages with no standard title block, look for a footer line in format 'Firm Name | Project Address' or 'Firm Name | Project Name' — extract the text before the '|' as the architect. "
+    "do not include any text from blocks that related to client or address or anything else"
+    "client information and address information are not architect do not include them in architect"
+    "if document contains multiple architects - all of them in same block so dont collect values from different blocks"
+    "Strictly exclude any name that appears immediately below or next to the headers 'CLIENT INFORMATION', 'CLIENT', or 'OWNER'. If a name is associated with a 'CLIENT' label, it must not be included in the architect array, even if it is the most prominent text."
+    "Primary Target: Extract the most prominent firm name in the title block, typically identified by the largest font or stylized vertical branding."
+    "Legal Suffix Anchor: Prioritize names ending in professional suffixes (e.g., P.A., AIA, LLC, INC)."
+    "Header Wall: Treat 'CLIENT INFORMATION', 'OWNER', and 'DEVELOPER' as hard boundaries. Any text positioned below or within these labeled sections is strictly excluded."
+    "Horizontal Line Rule: Treat horizontal divider lines as 'hard stops."
+    "Do not merge text from two different sections separated by a line into a single string."
+    "Validation: If a name is associated with a 'CLIENT' label or box, it must be discarded, regardless of its proximity to the architect's name."
+    "Clean Data Only: Exclude all addresses, phone numbers, and URLs. Return only the array of firm names."
+    "Non-Blueprint/Rendering Rule: If the document is not a blueprint (e.g., a presentation or rendering) and contains a footer line like 'Firm Name | Project Name', extract only the text before the pipe symbol (|) as the architect."
 )
 
 PROMPT_PROJECT = (
@@ -55,6 +67,7 @@ PROMPT_PROJECT = (
     "Combine them into a single project_name string. "
     "If no 'PROJECT:' label exists, use the project name found near the architect firm name in the main title block or footer. "
     "If multiple variations exist, prefer the most complete version that includes street, city, and state. "
+    "if document contains green stamp block, prefer check that for project_name instead of other values"
 )
 
 PROMPT_PAGE = (
