@@ -30,16 +30,62 @@ Optional normalization mode for non-strict runs:
 
 ## Setup
 
-1. Install dependencies and create the project environment:
+### 1) Install dependencies
 
 ```bash
 uv sync
 ```
 
-2. Copy `.env.sample` to `.env` and set `ANTHROPIC_API_KEY`:
+### 2) Create env file
 
 ```bash
 cp .env.sample .env
+```
+
+### 3) Choose provider setup
+
+Use one of the following provider-specific configurations in `.env`.
+
+#### Anthropic setup (recommended default)
+
+```env
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your_key_here
+ANTHROPIC_MODEL=claude-sonnet-4-6
+ANTHROPIC_MAX_TOKENS=500
+ANTHROPIC_TEMPERATURE=0.0
+```
+
+#### ChatGPT setup
+
+```env
+LLM_PROVIDER=chatgpt
+OPENAI_API_KEY=your_key_here
+OPENAI_MODEL=gpt-5.5
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MAX_COMPLETION_TOKENS=2000
+OPENAI_REASONING_EFFORT=low
+```
+
+#### Local LLaVA setup (OpenAI-compatible endpoint)
+
+```env
+LLM_PROVIDER=llava
+LLAVA_MODEL=llava
+LLAVA_BASE_URL=http://localhost:11434/v1
+```
+
+### 4) Optional experiment controls
+
+```env
+PROMPT_VARIANT=default
+PAGE_ID_NORMALIZATION_MODE=off
+```
+
+### 5) Quick smoke run
+
+```bash
+uv run python main.py "https://example.com/blueprint.png" --progress --concurrency 8
 ```
 
 ## Usage
